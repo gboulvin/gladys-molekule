@@ -10,6 +10,10 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The e-mail field of the configuration used the type `text`, which the store rejects: it is now `string`.
+
 ### Added
 
 - First version of the Molekule integration (cloud only): each purifier of the account becomes a Gladys device with power, fan speed (1 to 6) and remaining filter life.

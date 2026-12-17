@@ -1,153 +1,222 @@
 // -----------------------------------------------------------------------------
-// Device registry.
+// Purifier service: the link between the Molekule cloud and Gladys.
 //
-// Add or remove device types here. Each device lives in its own file and
-// exposes the same shape:
-//   - key                        : short identifier (used in logs)
-//   - deviceExternalId(gladys)   : the device external_id (for dispatch)
-//   - buildDevice(gladys, config): the discovery payload sent to Gladys. Every
-//     feature carries `name`, `min`, `max`, `read_only` and `has_feedback`,
-//     even a text or image one (min: 0, max: 0): see switchDevice.js
-//   - onPoll(gladys, config)      (optional): periodic read, for a device
-//     published with a `poll_frequency` (see createPoller below)
-//   - onSetValue(gladys, {...})   (optional): run a user command
-//   - onGetImage(gladys, {...})   (optional): fresh camera capture, resolved
-//     as an `image/jpg;base64,...` string (cameras only)
-//   - startPush(gladys, config)   (optional): subscribe to a real-time stream
-//   - transport(gladys, config)   (optional): effective transport of the
-//     device, shown as a badge in Gladys. Either a plain string ('local' |
-//     'cloud' | 'unreachable') or an object `{ transport, degraded, message }`
-//     to also flag the "works, but not nominal" state (orange dot + tooltip)
-//   - identify(gladys, {...})     (optional): make the physical device signal
-//     itself (blink...), used by the `identify` manifest action
-//   - actions                     (optional): manifest action handlers, keyed
-//     by the action `key` declared in gladys-assistant-integration.json
-//   - sceneTriggers               (optional): keys of the manifest
-//     `scene_triggers` the device fires with `gladys.publishSceneEvent`
+// It keeps the last known state of every purifier of the account, publishes
+// it, runs the commands, and fires the scene triggers when a state crosses a
+// threshold. index.js, the scene actions and the widget all go through it.
 // -----------------------------------------------------------------------------
 
-import { DEVICE_POLL_FREQUENCIES } from '@gladysassistant/integration-sdk';
-import { weatherStation } from './weatherStation.js';
-import { switchDevice } from './switchDevice.js';
-import { light } from './light.js';
-import { plug } from './plug.js';
-import { motionSensor } from './motionSensor.js';
-import { camera } from './camera.js';
+import { createLogger, DEVICE_POLL_FREQUENCIES } from '@gladysassistant/integration-sdk';
+import { hasCredentials } from '../config.js';
+import { message } from '../i18n.js';
+import { FAN_SPEED_MAX, FAN_SPEED_MIN, MolekuleClient, MolekuleError } from '../molekule.js';
+import { FEATURE, buildDevice, purifierIds, statesOf } from './purifier.js';
 
-export const DEVICE_BLUEPRINTS = [weatherStation, switchDevice, light, plug, motionSensor, camera];
+const logger = createLogger({ name: 'purifiers' });
 
-// Every scene trigger key the devices fire: each one must be declared in the
-// manifest `scene_triggers` field, or the core answers 404 (see the tests).
-export const SCENE_TRIGGER_KEYS = DEVICE_BLUEPRINTS.flatMap((bp) => bp.sceneTriggers ?? []);
-
-/**
- * Build the discovery payload for Gladys (all devices).
- */
-export function buildDiscoveredDevices(gladys, config) {
-  return DEVICE_BLUEPRINTS.map((bp) => bp.buildDevice(gladys, config));
-}
-
-/**
- * Find the blueprint that owns a given device, from its external_id
- * (used to route onPoll / onSetValue / onGetImage to the right device).
- */
-export function findBlueprintByDevice(gladys, device) {
-  return DEVICE_BLUEPRINTS.find((bp) => bp.deviceExternalId(gladys) === device.external_id);
-}
+// Scene trigger keys, as declared in the manifest `scene_triggers`.
+export const FILTER_LOW_TRIGGER = 'filter_low';
+export const PURIFIER_OFFLINE_TRIGGER = 'purifier_offline';
+export const SCENE_TRIGGER_KEYS = [FILTER_LOW_TRIGGER, PURIFIER_OFFLINE_TRIGGER];
 
 // Gladys' poll ticks drift by a few milliseconds: a read due within the next
 // half-minute runs now, so a 300 s interval does not slip to 360 s.
 const POLL_TOLERANCE_MS = DEVICE_POLL_FREQUENCIES.EVERY_MINUTES / 2;
 
-/**
- * Create the `onPoll` dispatcher: route the poll to the owner blueprint, at
- * the refresh interval the user chose (`poll_frequency` config, in seconds).
- *
- * Gladys polls a device at a fixed pace, read once when the device is
- * created and at most once a minute (DEVICE_POLL_FREQUENCIES). The polled
- * devices declare that minute, and the slower interval of the config is
- * applied here by skipping the polls in between: the user can change it at
- * any time, without re-creating the devices.
- *
- * Resolves `true` when the device was read, `false` when the poll was
- * skipped. A read that throws is retried at the next poll.
- */
-export function createPoller() {
-  const lastReads = new Map();
-  return async function pollDevice(gladys, device, config) {
-    const blueprint = findBlueprintByDevice(gladys, device);
-    if (!blueprint || typeof blueprint.onPoll !== 'function') {
-      return false;
+/** Message (multi-language) of an error, safe to show to the user. */
+export function errorMessage(err) {
+  if (err instanceof MolekuleError) {
+    if (err.code === 'auth') {
+      return message('loginFailed');
     }
-    const now = Date.now();
-    const lastRead = lastReads.get(device.external_id);
-    if (
-      lastRead !== undefined &&
-      now - lastRead < config.poll_frequency * 1000 - POLL_TOLERANCE_MS
-    ) {
-      return false;
+    if (err.code === 'not_configured') {
+      return message('notConfigured');
     }
-    await blueprint.onPoll(gladys, config);
-    lastReads.set(device.external_id, now);
-    return true;
-  };
-}
-
-/**
- * Build the `publishTransports` payload: one entry per blueprint that reports
- * its effective transport (dual-channel devices). Devices with a single,
- * obvious channel simply do not implement `transport()`.
- *
- * A blueprint returns either a plain transport string, or an object
- * `{ transport, degraded, message }` when it needs to flag a degraded state
- * (SDK v0.7+): "it works, but not in the nominal mode" — e.g. local preferred
- * but refused, falling back to cloud. Entries WITHOUT `degraded` clear a
- * previously published degraded state, so nominal blueprints have nothing
- * special to do.
- */
-export function buildTransportEntries(gladys, config) {
-  return DEVICE_BLUEPRINTS.filter((bp) => typeof bp.transport === 'function').map((bp) => {
-    const reported = bp.transport(gladys, config);
-    const entry = typeof reported === 'string' ? { transport: reported } : reported;
-    return { external_id: bp.deviceExternalId(gladys), ...entry };
-  });
-}
-
-/**
- * Make a device signal itself (blink...) so the user can spot it among
- * identical hardware. Resolves `false` when the device has no way to.
- *
- * Written once, reached from three surfaces: the `identify` manifest action
- * (Configuration screen), the `identify_device` scene action (src/scenes.js)
- * and the button of the `demo_status` dashboard widget (src/widgets.js).
- */
-export async function signalDevice(gladys, externalId, config) {
-  const blueprint = findBlueprintByDevice(gladys, { external_id: externalId });
-  if (!blueprint || typeof blueprint.identify !== 'function') {
-    return false;
-  }
-  await blueprint.identify(gladys, { config });
-  return true;
-}
-
-/**
- * Handler of the `identify` manifest action: make the chosen device signal
- * itself, and say so under the button.
- *
- * `externalId` comes from the action's dynamic select (`"source": "devices"`
- * in the manifest): the Configuration screen populates the options with the
- * integration's OWN created devices (label = device name, value =
- * external_id), so the user never copies an identifier by hand.
- */
-export async function identifyDevice(gladys, externalId, config) {
-  if (!(await signalDevice(gladys, externalId, config))) {
-    return {
-      en: 'This device has no way to signal itself.',
-      fr: 'Cet appareil ne peut pas se signaler.',
-    };
+    if (err.code === 'unknown') {
+      return message('unknownPurifier');
+    }
+    return message('cloudError');
   }
   return {
-    en: 'Look around: the device is signalling itself.',
-    fr: "Regardez autour de vous : l'appareil se signale.",
+    en: String(err.message),
+    fr: String(err.message),
+    de: String(err.message),
+    es: String(err.message),
   };
+}
+
+export class PurifierService {
+  /**
+   * @param {object} gladys the SDK instance
+   * @param {{ createClient?: (config) => object, now?: () => number }} [deps]
+   */
+  constructor(
+    gladys,
+    { createClient = (config) => new MolekuleClient(config), now = Date.now } = {},
+  ) {
+    this.gladys = gladys;
+    this.createClient = createClient;
+    this.now = now;
+    this.client = null;
+    this.credentialsKey = '';
+    this.config = null;
+    // serial -> last known purifier
+    this.purifiers = new Map();
+    this.lastRead = undefined;
+  }
+
+  /** Apply a (new) config: a new client is built when the credentials change. */
+  configure(config) {
+    this.config = config;
+    const key = `${config.email}\n${config.password}`;
+    if (key !== this.credentialsKey) {
+      this.credentialsKey = key;
+      this.client = hasCredentials(config) ? this.createClient(config) : null;
+      this.purifiers = new Map();
+      this.lastRead = undefined;
+    }
+  }
+
+  requireClient() {
+    if (!this.client) {
+      throw new MolekuleError('Not configured.', { code: 'not_configured' });
+    }
+    return this.client;
+  }
+
+  /** The purifiers last read, as an array. */
+  list() {
+    return [...this.purifiers.values()];
+  }
+
+  /** Find a purifier from a device external_id (or a feature external_id). */
+  findByExternalId(externalId) {
+    return this.list().find((purifier) => {
+      const ids = purifierIds(this.gladys, purifier.serial);
+      return externalId === ids.device || externalId?.startsWith(`${ids.device}:`);
+    });
+  }
+
+  /** Discovery payload: reads the cloud. */
+  async discover() {
+    await this.refresh({ trigger: false });
+    return this.list().map((purifier) => buildDevice(this.gladys, purifier));
+  }
+
+  /**
+   * Read the cloud, publish the states and fire the triggers that were
+   * crossed since the previous read.
+   */
+  async refresh({ trigger = true } = {}) {
+    const fresh = await this.requireClient().listPurifiers();
+    const previous = this.purifiers;
+    this.purifiers = new Map(fresh.map((purifier) => [purifier.serial, purifier]));
+    this.lastRead = this.now();
+    for (const purifier of fresh) {
+      for (const state of statesOf(this.gladys, purifier)) {
+        await this.gladys.publishState(state.feature, state.value);
+      }
+      if (trigger) {
+        await this.fireTriggers(previous.get(purifier.serial), purifier);
+      }
+    }
+    return fresh;
+  }
+
+  /** Poll from Gladys: honours the configured interval. Resolves true if read. */
+  async poll() {
+    const interval = this.config.poll_frequency * 1000 - POLL_TOLERANCE_MS;
+    if (!this.client || (this.lastRead !== undefined && this.now() - this.lastRead < interval)) {
+      return false;
+    }
+    await this.refresh();
+    return true;
+  }
+
+  // A trigger fires once, when the value CROSSES its threshold between two
+  // reads: never on the first read, never again while it stays low/offline.
+  async fireTriggers(before, after) {
+    if (!before) {
+      return;
+    }
+    const device = purifierIds(this.gladys, after.serial).device;
+    const threshold = this.config.filter_low_threshold;
+    if (
+      before.filterLife !== undefined &&
+      after.filterLife !== undefined &&
+      before.filterLife > threshold &&
+      after.filterLife <= threshold
+    ) {
+      await this.gladys.publishSceneEvent(FILTER_LOW_TRIGGER, {
+        device,
+        name: after.name,
+        filter_life: after.filterLife,
+      });
+    }
+    if (before.online === true && after.online === false) {
+      await this.gladys.publishSceneEvent(PURIFIER_OFFLINE_TRIGGER, { device, name: after.name });
+    }
+  }
+
+  async withPurifier(externalId, action) {
+    const client = this.requireClient();
+    const purifier = this.findByExternalId(externalId);
+    if (!purifier) {
+      throw new MolekuleError('Unknown purifier.', { code: 'unknown' });
+    }
+    await action(client, purifier);
+    return purifier;
+  }
+
+  async setPower(externalId, on) {
+    const purifier = await this.withPurifier(externalId, (client, p) =>
+      client.setPower(p.serial, on),
+    );
+    purifier.on = on;
+    await this.gladys.publishState(
+      purifierIds(this.gladys, purifier.serial).feature(FEATURE.POWER),
+      on ? 1 : 0,
+    );
+    return purifier;
+  }
+
+  async setFanSpeed(externalId, speed) {
+    const value = Math.round(Number(speed));
+    if (!Number.isFinite(value) || value < FAN_SPEED_MIN || value > FAN_SPEED_MAX) {
+      throw new MolekuleError(`The fan speed goes from ${FAN_SPEED_MIN} to ${FAN_SPEED_MAX}.`, {
+        code: 'range',
+      });
+    }
+    const purifier = await this.withPurifier(externalId, (client, p) =>
+      client.setFanSpeed(p.serial, value),
+    );
+    purifier.fanSpeed = value;
+    await this.gladys.publishState(
+      purifierIds(this.gladys, purifier.serial).feature(FEATURE.FAN_SPEED),
+      value,
+    );
+    return purifier;
+  }
+
+  /** A command from Gladys on one feature. */
+  async onSetValue(feature, value) {
+    const externalId = feature.external_id;
+    if (externalId.endsWith(`:${FEATURE.POWER}`)) {
+      await this.setPower(externalId, value === 1);
+    } else if (externalId.endsWith(`:${FEATURE.FAN_SPEED}`)) {
+      await this.setFanSpeed(externalId, value);
+    } else {
+      throw new Error(`No command handler for ${externalId}`);
+    }
+  }
+
+  /** Test the credentials: log in and count the purifiers. */
+  async test() {
+    const purifiers = await this.requireClient().listPurifiers();
+    return purifiers.length;
+  }
+
+  warnFailure(err) {
+    logger.warn(`Molekule request failed: ${err.message}`);
+  }
 }

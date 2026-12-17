@@ -3,147 +3,223 @@
   "type": "device",
   "name": "Molekule",
   "description": {
-    "en": "Purificateurs Molekule",
-    "fr": "Intégration Molekule pour Gladys Assistant.",
-    "de": "Molekule-Integration für Gladys Assistant.",
-    "es": "Integración de Molekule para Gladys Assistant."
+    "en": "Control Molekule air purifiers: power, fan speed and filter life.",
+    "fr": "Pilotez vos purificateurs d'air Molekule : marche, vitesse, filtre.",
+    "de": "Steuern Sie Molekule-Luftreiniger: Ein/Aus, Lüfterstufe, Filter.",
+    "es": "Controle sus purificadores Molekule: encendido, velocidad y filtro."
   },
   "version": "1.0.0",
   "docker_image": "ghcr.io/gboulvin/gladys-molekule:1.0.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-molekule/main/cover.png",
   "categories": ["environment"],
-  "transports": ["local", "cloud"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
-      "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+      "label": {
+        "en": "Molekule account",
+        "fr": "Compte Molekule",
+        "de": "Molekule-Konto",
+        "es": "Cuenta de Molekule"
       },
-      "links": [
-        {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
-        }
-      ]
+      "description": {
+        "en": "Sign in with the e-mail and password of your Molekule app account. The purifiers are controlled through the Molekule cloud.",
+        "fr": "Connectez-vous avec l'e-mail et le mot de passe de votre compte de l'application Molekule. Les purificateurs sont pilotés via le cloud Molekule.",
+        "de": "Melden Sie sich mit E-Mail und Passwort Ihres Molekule-App-Kontos an. Die Luftreiniger werden über die Molekule-Cloud gesteuert.",
+        "es": "Inicie sesión con el correo y la contraseña de su cuenta de la aplicación Molekule. Los purificadores se controlan a través de la nube de Molekule."
+      }
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "email",
+      "type": "text",
+      "label": {
+        "en": "E-mail",
+        "fr": "E-mail",
+        "de": "E-Mail",
+        "es": "Correo electrónico"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "placeholder": {
+        "en": "name@example.com",
+        "fr": "nom@exemple.fr",
+        "de": "name@beispiel.de",
+        "es": "nombre@ejemplo.es"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "password",
+      "type": "secret",
+      "label": {
+        "en": "Password",
+        "fr": "Mot de passe",
+        "de": "Passwort",
+        "es": "Contraseña"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
+      "required": true
     },
     {
       "key": "poll_frequency",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": {
+        "en": "Refresh interval (s)",
+        "fr": "Intervalle de rafraîchissement (s)",
+        "de": "Aktualisierungsintervall (s)",
+        "es": "Intervalo de actualización (s)"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "How often the Molekule cloud is read, in seconds (one minute minimum).",
+        "fr": "Fréquence de lecture du cloud Molekule, en secondes (une minute minimum).",
+        "de": "Wie oft die Molekule-Cloud gelesen wird, in Sekunden (mindestens eine Minute).",
+        "es": "Con qué frecuencia se lee la nube de Molekule, en segundos (mínimo un minuto)."
       },
       "required": false,
       "default": 300,
       "min": 60,
       "max": 3600
+    },
+    {
+      "key": "filter_low_threshold",
+      "type": "number",
+      "label": {
+        "en": "Filter low threshold (%)",
+        "fr": "Seuil de filtre faible (%)",
+        "de": "Schwelle für schwachen Filter (%)",
+        "es": "Umbral de filtro bajo (%)"
+      },
+      "description": {
+        "en": "The \"Filter low\" scene trigger fires when the remaining filter life drops to this percentage.",
+        "fr": "Le déclencheur de scène « Filtre faible » se déclenche quand la durée de vie restante du filtre descend à ce pourcentage.",
+        "de": "Der Szenen-Auslöser „Filter schwach“ wird ausgelöst, wenn die Restlebensdauer des Filters auf diesen Prozentsatz sinkt.",
+        "es": "El activador de escena «Filtro bajo» se dispara cuando la vida restante del filtro baja a este porcentaje."
+      },
+      "required": false,
+      "default": 10,
+      "min": 1,
+      "max": 100
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
       "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "filter_low",
+      "label": {
+        "en": "Filter low",
+        "fr": "Filtre faible",
+        "de": "Filter schwach",
+        "es": "Filtro bajo"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "The filter life of a purifier dropped to the configured threshold.",
+        "fr": "La durée de vie du filtre d'un purificateur est descendue au seuil configuré.",
+        "de": "Die Filterlebensdauer eines Luftreinigers ist auf die eingestellte Schwelle gesunken.",
+        "es": "La vida del filtro de un purificador bajó al umbral configurado."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "Purifier",
+            "fr": "Purificateur",
+            "de": "Luftreiniger",
+            "es": "Purificador"
+          },
+          "required": false
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Purifier name",
+            "fr": "Nom du purificateur",
+            "de": "Name des Luftreinigers",
+            "es": "Nombre del purificador"
+          }
+        },
+        {
+          "key": "filter_life",
+          "type": "number",
+          "label": {
+            "en": "Filter life remaining (%)",
+            "fr": "Durée de vie restante du filtre (%)",
+            "de": "Restlebensdauer des Filters (%)",
+            "es": "Vida restante del filtro (%)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "purifier_offline",
+      "label": {
+        "en": "Purifier offline",
+        "fr": "Purificateur hors ligne",
+        "de": "Luftreiniger offline",
+        "es": "Purificador sin conexión"
+      },
+      "description": {
+        "en": "A purifier lost its connection to the Molekule cloud.",
+        "fr": "Un purificateur a perdu sa connexion au cloud Molekule.",
+        "de": "Ein Luftreiniger hat die Verbindung zur Molekule-Cloud verloren.",
+        "es": "Un purificador perdió la conexión con la nube de Molekule."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Purifier",
+            "fr": "Purificateur",
+            "de": "Luftreiniger",
+            "es": "Purificador"
+          },
+          "required": false
+        }
+      ],
+      "variables": [
+        {
+          "key": "name",
+          "type": "string",
+          "label": {
+            "en": "Purifier name",
+            "fr": "Nom du purificateur",
+            "de": "Name des Luftreinigers",
+            "es": "Nombre del purificador"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "key": "set_power",
+      "label": {
+        "en": "Turn a purifier on or off",
+        "fr": "Allumer ou éteindre un purificateur",
+        "de": "Luftreiniger ein- oder ausschalten",
+        "es": "Encender o apagar un purificador"
+      },
       "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+        "en": "Switch a Molekule purifier on or off.",
+        "fr": "Allume ou éteint un purificateur Molekule.",
+        "de": "Schaltet einen Molekule-Luftreiniger ein oder aus.",
+        "es": "Enciende o apaga un purificador Molekule."
       },
       "timeout_seconds": 15,
       "fields": [
@@ -151,28 +227,161 @@
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Purifier",
+            "fr": "Purificateur",
+            "de": "Luftreiniger",
+            "es": "Purificador"
+          },
           "required": true
+        },
+        {
+          "key": "power",
+          "type": "select",
+          "required": true,
+          "default": "on",
+          "label": {
+            "en": "Power",
+            "fr": "Alimentation",
+            "de": "Zustand",
+            "es": "Estado"
+          },
+          "options": [
+            {
+              "value": "on",
+              "label": {
+                "en": "On",
+                "fr": "Allumé",
+                "de": "Ein",
+                "es": "Encendido"
+              }
+            },
+            {
+              "value": "off",
+              "label": {
+                "en": "Off",
+                "fr": "Éteint",
+                "de": "Aus",
+                "es": "Apagado"
+              }
+            }
+          ]
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "on",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Purifier on",
+            "fr": "Purificateur allumé",
+            "de": "Luftreiniger ein",
+            "es": "Purificador encendido"
+          }
+        }
+      ]
+    },
+    {
+      "key": "set_fan_speed",
+      "label": {
+        "en": "Set the fan speed",
+        "fr": "Régler la vitesse du ventilateur",
+        "de": "Lüfterstufe einstellen",
+        "es": "Ajustar la velocidad del ventilador"
+      },
+      "description": {
+        "en": "Set the fan speed of a purifier, from 1 to 6.",
+        "fr": "Règle la vitesse d'un purificateur, de 1 à 6.",
+        "de": "Stellt die Lüfterstufe eines Luftreinigers ein, von 1 bis 6.",
+        "es": "Ajusta la velocidad de un purificador, de 1 a 6."
+      },
+      "timeout_seconds": 15,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Purifier",
+            "fr": "Purificateur",
+            "de": "Luftreiniger",
+            "es": "Purificador"
+          },
+          "required": true
+        },
+        {
+          "key": "speed",
+          "type": "number",
+          "required": true,
+          "default": 3,
+          "min": 1,
+          "max": 6,
+          "label": {
+            "en": "Fan speed (1-6)",
+            "fr": "Vitesse (1-6)",
+            "de": "Lüfterstufe (1-6)",
+            "es": "Velocidad (1-6)"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "key": "speed",
+          "type": "number",
+          "label": {
+            "en": "Fan speed",
+            "fr": "Vitesse",
+            "de": "Lüfterstufe",
+            "es": "Velocidad"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh",
+      "label": {
+        "en": "Refresh the purifiers",
+        "fr": "Actualiser les purificateurs",
+        "de": "Luftreiniger aktualisieren",
+        "es": "Actualizar los purificadores"
+      },
+      "description": {
+        "en": "Read the Molekule cloud now.",
+        "fr": "Lit le cloud Molekule maintenant.",
+        "de": "Liest die Molekule-Cloud jetzt.",
+        "es": "Lee la nube de Molekule ahora."
+      },
+      "timeout_seconds": 15,
+      "outputs": [
+        {
+          "key": "count",
+          "type": "number",
+          "label": {
+            "en": "Purifiers found",
+            "fr": "Purificateurs trouvés",
+            "de": "Gefundene Luftreiniger",
+            "es": "Purificadores encontrados"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "purifiers",
+      "label": {
+        "en": "Molekule purifiers",
+        "fr": "Purificateurs Molekule",
+        "de": "Molekule-Luftreiniger",
+        "es": "Purificadores Molekule"
       },
-      "icon": "activity",
+      "description": {
+        "en": "Fan speed, filter life and connection of each purifier, with a refresh button.",
+        "fr": "Vitesse, filtre et connexion de chaque purificateur, avec un bouton d’actualisation.",
+        "de": "Lüfterstufe, Filter und Verbindung jedes Luftreinigers, mit Aktualisieren-Taste.",
+        "es": "Velocidad, filtro y conexión de cada purificador, con botón de actualización."
+      },
+      "icon": "wind",
       "action_timeout_seconds": 15
     }
   ]
